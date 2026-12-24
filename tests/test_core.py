@@ -120,3 +120,14 @@ class NoIssue(unittest.TestCase):
         f = fx(); f["strategy"][0]["run"] = "fakeplan:c/r"
         em = events.Emitter(); ladder.run_fix(f, {"dry_run": True}, em, primitives.Resolver({}), lambda *_: True)
         self.assertTrue(any(e["type"] == "plan.rung" and e["plan"] == [["pacman", "-S", "x"]] for e in em.events))
+
+class ChecksAfter(unittest.TestCase):
+    def test_rows_normalised_and_errors_ignored(self):
+        import types
+        from sunshine_care import primitives
+        m = types.ModuleType("fakechk"); m.care_checks = lambda ids, ctx=None: [{"id": i, "status": "ok"} for i in ids]
+        sys.modules["fakechk"] = m
+        f = {"id": "f", "fixes": ["c"], "strategy": [{"id": "a", "kind": "strategy", "run": "fakechk:c/r"}]}
+        self.assertEqual(primitives.checks_after([f], {}), [{"id": "c", "status": "ok", "result": "ok"}])
+        g = {"id": "g", "fixes": ["c"], "strategy": [{"id": "a", "kind": "strategy", "run": "nomod_zz:c/r"}]}
+        self.assertEqual(primitives.checks_after([g], {}), [])

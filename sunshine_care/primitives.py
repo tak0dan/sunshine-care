@@ -11,3 +11,35 @@ def verify(fx, ctx):
     """Default verifier: asks ctx['check_runner'](check_id). Without a check adapter the answer is False (unverified), never a guess."""
     chk = ctx.get("check_runner")
     return bool(chk and all(chk(c) for c in fx.get("fixes", [])))
+
+
+import importlib
+
+class Resolver:
+    """dict-like view for the ladder: registered primitives first, then "module:name" -> module.care_rung(name, args, ctx).
+    An import error or a missing care_rung gives None (the rung is reported unavailable, the ladder goes on)."""
+    def __init__(self, table=None): self.table = PRIMITIVES if table is None else table
+
+    def get(self, run, default=None):
+        if run in self.table: return self.table[run]
+        if ":" not in run: return default
+        mod, name = run.split(":", 1)
+        try: fn = importlib.import_module(mod).care_rung
+        except Exception: return default
+        return lambda args, ctx: fn(name, args, ctx)
+
+
+def check_runner(fixes, ctx):
+    """Combines the care_check_runner(ctx) factories of every module a fix refers to; unknown check -> False (never a guess)."""
+    runners = []
+    for fx in fixes:
+        for s in fx.get("strategy", []):
+            if ":" in s.get("run", ""):
+                try: r = importlib.import_module(s["run"].split(":", 1)[0]).care_check_runner(ctx)
+                except Exception: continue
+                if r not in runners: runners.append(r)
+    return lambda check_id: any(_safe(r, check_id) for r in runners)
+
+def _safe(r, c):
+    try: return bool(r(c))
+    except Exception: return False

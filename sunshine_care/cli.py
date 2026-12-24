@@ -30,7 +30,9 @@ def main(argv=None, stdout=None):
     try: order = registry.plan_order(fixes, a.id)
     except ValueError as e: print(f"sunshine-care: {e}", file=sys.stderr); return EXIT["usage"]
     ctx = {"root": os.geteuid() == 0, "net": True, "tty": sys.stdin.isatty(), "yes": a.yes, "dry_run": a.dry_run}
-    results = [run_fix(fixes[f], ctx, em, primitives.PRIMITIVES, primitives.verify) for f in order]
+    ctx["check_runner"] = primitives.check_runner([fixes[f] for f in order], ctx)
+    res = primitives.Resolver()
+    results = [run_fix(fixes[f], ctx, em, res, primitives.verify) for f in order]
     bad = [r for r in results if r["state"] != "verified"]
     rc = EXIT["ok"] if not bad else (EXIT["attention"] if all(r["state"] == "manual" for r in bad) else EXIT["issues"])
     status = "success" if not bad else ("needs-attention" if rc == EXIT["attention"] else "failed")

@@ -88,3 +88,19 @@ class Present(unittest.TestCase):
         d = json.loads(o.getvalue()); self.assertEqual((d["status"], d["exit"]), ("needs-attention", 5))
     def test_presenter_bug_does_not_stop_fix(self):
         em = events.Emitter(on_event=lambda e: 1 / 0); em.emit("notice")
+
+class Resolve(unittest.TestCase):
+    def test_module_rung_and_check_runner(self):
+        import types
+        m = types.ModuleType("fakefix")
+        m.care_rung = lambda name, args, ctx: (name == "c/r", {})
+        m.care_check_runner = lambda ctx=None: (lambda c: c == "c")
+        sys.modules["fakefix"] = m
+        from sunshine_care import primitives
+        f = {"id": "f", "fixes": ["c"], "risk": "low", "strategy": [{"id": "a", "kind": "strategy", "run": "fakefix:c/r"}, {"id": "m", "kind": "manual", "steps": ["k"]}]}
+        ctx = {}; ctx["check_runner"] = primitives.check_runner([f], ctx)
+        r = ladder.run_fix(f, ctx, events.Emitter(), primitives.Resolver({}), primitives.verify)
+        self.assertEqual(r["state"], "verified")
+    def test_missing_module_is_unavailable_not_crash(self):
+        from sunshine_care import primitives
+        self.assertIsNone(primitives.Resolver({}).get("no_such_mod_xyz:a/b"))

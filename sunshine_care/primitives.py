@@ -26,7 +26,9 @@ class Resolver:
         mod, name = run.split(":", 1)
         try: fn = importlib.import_module(mod).care_rung
         except Exception: return default
-        return lambda args, ctx: fn(name, args, ctx)
+        f = lambda args, ctx: fn(name, args, ctx)
+        f.plans = True  # care_rung contract: with ctx['dry_run'] it changes nothing and may return info['plan'] (argv lists)
+        return f
 
 
 def check_runner(fixes, ctx):

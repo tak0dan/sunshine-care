@@ -33,11 +33,11 @@ def main(argv=None, stdout=None):
     ctx["check_runner"] = primitives.check_runner([fixes[f] for f in order], ctx)
     res = primitives.Resolver()
     results = [run_fix(fixes[f], ctx, em, res, primitives.verify) for f in order]
-    bad = [r for r in results if r["state"] != "verified"]
+    bad = [r for r in results if r["state"] not in ("verified", "skipped")]
     rc = EXIT["ok"] if not bad else (EXIT["attention"] if all(r["state"] == "manual" for r in bad) else EXIT["issues"])
     status = "success" if not bad else ("needs-attention" if rc == EXIT["attention"] else "failed")
     doc = {"schema": 1, "verb": "fix", "status": status, "exit": rc, "fixes": results, "checks": [],
-           "counts": {"fixed": len(results) - len(bad), "failed": len(bad) if rc != EXIT["attention"] else 0, "manual": len(bad) if rc == EXIT["attention"] else 0}}
+           "counts": {"not_needed": sum(r["state"] == "skipped" for r in results), "fixed": sum(r["state"] == "verified" for r in results), "failed": len(bad) if rc != EXIT["attention"] else 0, "manual": len(bad) if rc == EXIT["attention"] else 0}}
     em.emit("run.end", status=status, exit=rc, counts=doc["counts"])
     if a.json: print(json.dumps(doc), file=out)
     elif pres: pres.final(doc)

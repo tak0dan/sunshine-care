@@ -93,8 +93,10 @@ class Resolve(unittest.TestCase):
     def test_module_rung_and_check_runner(self):
         import types
         m = types.ModuleType("fakefix")
-        m.care_rung = lambda name, args, ctx: (name == "c/r", {})
-        m.care_check_runner = lambda ctx=None: (lambda c: c == "c")
+        st = {"fixed": False}
+        def rung(name, args, ctx): st["fixed"] = name == "c/r"; return st["fixed"], {}
+        m.care_rung = rung
+        m.care_check_runner = lambda ctx=None: (lambda c: c == "c" and st["fixed"])
         sys.modules["fakefix"] = m
         from sunshine_care import primitives
         f = {"id": "f", "fixes": ["c"], "risk": "low", "strategy": [{"id": "a", "kind": "strategy", "run": "fakefix:c/r"}, {"id": "m", "kind": "manual", "steps": ["k"]}]}
@@ -104,3 +106,17 @@ class Resolve(unittest.TestCase):
     def test_missing_module_is_unavailable_not_crash(self):
         from sunshine_care import primitives
         self.assertIsNone(primitives.Resolver({}).get("no_such_mod_xyz:a/b"))
+
+class NoIssue(unittest.TestCase):
+    def test_healthy_check_is_not_a_fix(self):
+        called = []
+        r = ladder.run_fix(fx(), {"check_runner": lambda c: True}, events.Emitter(), {"p.a": lambda a, c: called.append(1) or (True, {})}, lambda *_: True)
+        self.assertEqual((r["state"], r["why"], called), ("skipped", "no-issue", []))
+    def test_dry_run_shows_plan_of_module_rungs(self):
+        import types
+        m = types.ModuleType("fakeplan"); m.care_rung = lambda n, a, c: (True, {"plan": [["pacman", "-S", "x"]]})
+        sys.modules["fakeplan"] = m
+        from sunshine_care import primitives
+        f = fx(); f["strategy"][0]["run"] = "fakeplan:c/r"
+        em = events.Emitter(); ladder.run_fix(f, {"dry_run": True}, em, primitives.Resolver({}), lambda *_: True)
+        self.assertTrue(any(e["type"] == "plan.rung" and e["plan"] == [["pacman", "-S", "x"]] for e in em.events))

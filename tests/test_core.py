@@ -88,3 +88,35 @@ class Present(unittest.TestCase):
         d = json.loads(o.getvalue()); self.assertEqual((d["status"], d["exit"]), ("needs-attention", 5))
     def test_presenter_bug_does_not_stop_fix(self):
         em = events.Emitter(on_event=lambda e: 1 / 0); em.emit("notice")
+
+class Resolve(unittest.TestCase):
+    def test_module_rung_and_check_runner(self):
+        import types
+        m = types.ModuleType("fakefix")
+        st = {"fixed": False}
+        def rung(name, args, ctx): st["fixed"] = name == "c/r"; return st["fixed"], {}
+        m.care_rung = rung
+        m.care_check_runner = lambda ctx=None: (lambda c: c == "c" and st["fixed"])
+        sys.modules["fakefix"] = m
+        from sunshine_care import primitives
+        f = {"id": "f", "fixes": ["c"], "risk": "low", "strategy": [{"id": "a", "kind": "strategy", "run": "fakefix:c/r"}, {"id": "m", "kind": "manual", "steps": ["k"]}]}
+        ctx = {}; ctx["check_runner"] = primitives.check_runner([f], ctx)
+        r = ladder.run_fix(f, ctx, events.Emitter(), primitives.Resolver({}), primitives.verify)
+        self.assertEqual(r["state"], "verified")
+    def test_missing_module_is_unavailable_not_crash(self):
+        from sunshine_care import primitives
+        self.assertIsNone(primitives.Resolver({}).get("no_such_mod_xyz:a/b"))
+
+class NoIssue(unittest.TestCase):
+    def test_healthy_check_is_not_a_fix(self):
+        called = []
+        r = ladder.run_fix(fx(), {"check_runner": lambda c: True}, events.Emitter(), {"p.a": lambda a, c: called.append(1) or (True, {})}, lambda *_: True)
+        self.assertEqual((r["state"], r["why"], called), ("skipped", "no-issue", []))
+    def test_dry_run_shows_plan_of_module_rungs(self):
+        import types
+        m = types.ModuleType("fakeplan"); m.care_rung = lambda n, a, c: (True, {"plan": [["pacman", "-S", "x"]]})
+        sys.modules["fakeplan"] = m
+        from sunshine_care import primitives
+        f = fx(); f["strategy"][0]["run"] = "fakeplan:c/r"
+        em = events.Emitter(); ladder.run_fix(f, {"dry_run": True}, em, primitives.Resolver({}), lambda *_: True)
+        self.assertTrue(any(e["type"] == "plan.rung" and e["plan"] == [["pacman", "-S", "x"]] for e in em.events))

@@ -13,11 +13,20 @@ def _unmet(fx, s, ctx):
     return None
 
 
+def _safe(chk, c):
+    try: return bool(chk(c))
+    except Exception: return False
+
+
 def run_fix(fx, ctx, em, primitives, verify, undo_log=None):
     """Runs one fix's ladder. Returns {fix_id, state, ladder:[{strategy,kind,state,error,seconds}], manual}."""
     fid, strategies = fx["id"], fx.get("strategy", [])
     em.emit("fix.start", fix_id=fid, check_ids=fx.get("fixes", []), strategies=[s["id"] for s in strategies])
     ladder, manual, done = [], [], False
+    chk = ctx.get("check_runner")
+    if chk and fx.get("fixes") and all(_safe(chk, c) for c in fx["fixes"]) and not ctx.get("force"):
+        em.emit("fix.skipped", fix_id=fid, why="no-issue")  # the check is already ok: nothing to repair, never a false "fixed"
+        return {"fix_id": fid, "state": "skipped", "why": "no-issue", "ladder": [], "manual": []}
     for n, s in enumerate(strategies, 1):
         row = {"strategy": s["id"], "kind": s["kind"], "state": "pending", "error": None, "seconds": 0}
         def put(state, **kw):
@@ -32,6 +41,10 @@ def run_fix(fx, ctx, em, primitives, verify, undo_log=None):
         why = _unmet(fx, s, ctx)
         if why is None and ctx.get("dry_run"): why = "dry-run"
         if why is None and fx.get("risk") == "high" and not ctx.get("yes"): why = "needs-yes"
+        if why == "dry-run" and getattr(primitives.get(s["run"]), "plans", False):
+            try: info = primitives.get(s["run"])(s.get("args", {}), ctx)[1] or {}   # a planning rung changes nothing when ctx['dry_run'] is true
+            except Exception: info = {}
+            em.emit("plan.rung", fix_id=fid, strategy=s["id"], plan=info.get("plan", []))
         if why: put("skipped", why=why); ladder.append(row); continue
         put("running")
         clk, fn = Clock(), primitives.get(s["run"])

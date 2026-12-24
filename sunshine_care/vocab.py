@@ -3,7 +3,7 @@
 CHECK_RESULT = ("ok", "issue", "not-applicable", "could-not-run")
 SEVERITY = ("info", "low", "medium", "high", "critical")
 STATE = ("pending", "running", "succeeded", "failed", "skipped", "verified", "unverified", "manual", "rolled-back", "cancelled", "timed-out")
-SKIP_WHY = ("needs-yes", "no-tty", "not-applicable", "dry-run", "policy", "earlier-strategy-worked", "no-root", "no-network")
+SKIP_WHY = ("needs-yes", "no-tty", "not-applicable", "dry-run", "policy", "earlier-strategy-worked", "no-root", "no-network", "no-issue")
 STATUS = ("idle", "checking", "planning", "working", "waiting", "success", "success-with-warnings", "needs-reboot", "needs-restart",
           "needs-logout", "needs-attention", "failed", "rolled-back", "offline")
 KIND = ("strategy", "alt-source", "escalation", "manual", "external")

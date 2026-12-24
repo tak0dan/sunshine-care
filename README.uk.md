@@ -2,33 +2,35 @@
 
 # sunshine-care
 
-Рушій **каркаса догляду за системою** Sunshine OS: оновлення, перевірка стану, ремонт, самовідновлення, гачки й точки відновлення за одними дверима, `sunshine-care`. Ліцензія: GPL-3.0-or-later.
+Рушій і «вхідні двері» **каркаса догляду за системою** Sunshine OS: оновлення, перевірка стану, ремонт, самовідновлення, гачки й точки відновлення за однією командою, `sunshine-care`. Ліцензія: GPL-3.0-or-later.
 
-## Стан: каркас, а не готовий продукт
+## Стан: версія 0.1.0, малий рушій і вхідні двері
 
-Що існує й було запущено (`python3 -m unittest discover -s tests`: 24 тести проходять; `python3 -m sunshine_care lint --dir fixes.d` без зауважень):
+Перевірено запуском: `python3 -m unittest discover -s tests` (30 тестів проходять), `python3 -m sunshine_care lint --dir fixes.d` (без зауважень), `sh bin/sunshine-care self-test` і `status` із `SUNSHINE_CARE_LIB` на копію репозиторію.
+
+**Що є**
 
 | Частина | Що робить |
 | --- | --- |
-| `events.py` | видає потік подій NDJSON з монотонним годинником |
-| `registry.py` | завантажує описи виправлень (`fixes.d/*.toml`), перевіряє їх і впорядковує для плану |
-| `ladder.py` | виконує виправлення як упорядковану драбину стратегій (`strategy`, `alt-source`, `escalation`, `manual`, `external`) і перевіряє результат; `unverified` так і повідомляється, ніколи як виправлено |
-| `primitives.py` | реєстр примітивів; стратегії `module:name` розв'язуються через `care_rung` модуля, а перевірка — через його `care_check_runner` |
-| `present.py`, `vocab.py` | текст для людини через бібліотеку UX Sunshine OS (`care_ui` із `sunshine-base`), з простим запасним виводом, якщо її немає |
-| `cli.py` | `sunshine-care lint` і `sunshine-care fix --id ID [--dry-run] [--yes] [--events\|--json]` |
+| `bin/sunshine-care` | вхідні двері: запускає рушій; якщо python або файли рушія пошкоджено, спершу кличе `sunshine-selfheal`, потім друкує точні команди відновлення й завершується з кодом 4 замість трасування |
+| `router.py` | спрямовує `check`, `update`, `restore` (`restore-points`) і `selfheal` до `sunshine-health`, `sunshine-update`, `sunshine-snapshot` і `sunshine-selfheal`; `status` читає кешований останній результат одним читанням файлу; `report` показує перевірку стану без персональних даних; `self-test` перелічує наявні помічники (код 4, якщо потрібного немає) |
+| `events.py`, `registry.py`, `ladder.py` | потік подій NDJSON; реєстр виправлень (`fixes.d/*.toml`) із перевіркою; виправлення як упорядкована драбина стратегій (`strategy`, `alt-source`, `escalation`, `manual`, `external`) із верифікацією: щабель без підтвердження позначається `unverified`, ніколи як виправлено |
+| `primitives.py` | стратегії `module:name` розв'язуються через `care_rung` модуля, верифікація — через його `care_check_runner` (`care_rung` надає `sunshine-health` 2.1.0) |
+| `present.py`, `vocab.py` | текст для людини через бібліотеку UX догляду Sunshine OS (`care_ui` із `sunshine-base`), із простим запасним виводом, якщо її немає |
+| `cli.py` | `lint` і `fix --id ID [--dry-run] [--yes] [--events\|--json]` |
 
-Чого **ще немає**: команд `status`, `check`, `plan`, `update`, `verify`, `history`; реєстру перевірок; примітивів для пакетів, завантаження, файлових систем, юнітів і знімків (постачається лише `fixes.d/example-demo.toml` — шаблон); `sunshine-selfheal`, bootstrap, гачків і таймерів; unix-сокета для GUI і сповіщувача. Рушій не запакований і не входить до ISO Sunshine OS: на встановлених системах команди `sunshine-care` ще немає. Нинішні `sunshine-update`, `sunshine-health` і `sunshine-doctor` — окремі інструменти в репозиторії SunshineOS; вони поступово стануть клієнтами цього рушія.
+**Чого немає**: рушій сам не виконує перевірки стану (`sunshine-care check` передає керування `sunshine-health`, `update` — `sunshine-update`); немає команд рушія `plan`, `verify`, `history`; реєстр примітивів порожній, а `fixes.d/` містить лише шаблон (`example-demo.toml`), бо справжні драбини ремонту живуть у `sunshine-health`; немає unix-сокета для GUI чи сповіщувача. PKGBUILD (`pkgs/sunshine-care` у репозиторії SunshineOS) є в main, і `sunshine-base` від нього залежить, але пакета немає в опублікованому образі 13.4.8.1.18 та в підписаному репозиторії: сьогодні в жодній встановленій системі команди `sunshine-care` немає. Супутні інструменти (`sunshine-selfheal`, гачки й таймери, тести з ін'єкцією збоїв) лежать у репозиторії SunshineOS, а не тут.
 
 ## Де задум
 
-У репозиторії SunshineOS: [FRAMEWORK-SPEC](https://github.com/tak0dan/SunshineOS/blob/main/docs/FRAMEWORK-SPEC.md) (шари, реєстр виправлень, потік подій, JSON API, шлях міграції; розділ 14 тримає таблицю стану), [FRAMEWORK-PARITY](https://github.com/tak0dan/SunshineOS/blob/main/docs/FRAMEWORK-PARITY.md) (порівняння з іншими системами за публічною документацією, без перевірки поведінки), [FIRST-AID](https://github.com/tak0dan/SunshineOS/blob/main/docs/FIRST-AID.uk.md), [CARE-UX](https://github.com/tak0dan/SunshineOS/blob/main/docs/CARE-UX.md) і [tools-style](https://github.com/tak0dan/SunshineOS/blob/main/docs/tools-style.md).
+У репозиторії SunshineOS: [FRAMEWORK-SPEC](https://github.com/tak0dan/SunshineOS/blob/main/docs/FRAMEWORK-SPEC.md) (шари, реєстр виправлень, потік подій, JSON API, шлях міграції), [FRAMEWORK-AUTOMATION](https://github.com/tak0dan/SunshineOS/blob/main/docs/FRAMEWORK-AUTOMATION.md) (selfheal, bootstrap, гачки), [FRAMEWORK-PARITY](https://github.com/tak0dan/SunshineOS/blob/main/docs/FRAMEWORK-PARITY.md) (порівняння з іншими системами за публічною документацією, без перевірки поведінки), [FIRST-AID](https://github.com/tak0dan/SunshineOS/blob/main/docs/FIRST-AID.uk.md), [CARE-UX](https://github.com/tak0dan/SunshineOS/blob/main/docs/CARE-UX.md) і [tools-style](https://github.com/tak0dan/SunshineOS/blob/main/docs/tools-style.md).
 
 ## Спробувати
 
 ```sh
 git clone https://github.com/tak0dan/sunshine-care && cd sunshine-care
-python3 -m unittest discover -s tests          # 24 тести
-python3 -m sunshine_care lint --dir fixes.d    # нічого не виводить, коли реєстр чистий
+python3 -m unittest discover -s tests
+python3 -m sunshine_care lint --dir fixes.d                      # нічого не виводить, коли реєстр чистий
 python3 -m sunshine_care fix --id example-demo --dir fixes.d --dry-run
 ```
 

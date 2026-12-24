@@ -1,0 +1,20 @@
+# Template for a fix: copy, rename, fill. `python3 -m sunshine_care lint --dir fixes.d` must stay clean.
+id    = "example-demo"
+fixes = ["example-check"]
+risk  = "low"
+
+[[strategy]]
+id   = "first-way"
+kind = "strategy"
+run  = "sc_demo.first"
+
+[[strategy]]
+id   = "other-source"
+kind = "alt-source"
+run  = "sc_demo.second"
+when = "net"
+
+[[strategy]]
+id    = "by-hand"
+kind  = "manual"
+steps = ["demo.by-hand"]

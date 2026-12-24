@@ -1,0 +1,77 @@
+import io, json, unittest, os, sys
+HERE = os.path.dirname(__file__)
+sys.path.insert(0, os.path.join(HERE, ".."))
+from sunshine_care import registry, events, ladder, cli
+FIXD = os.path.join(HERE, "..", "fixes.d")
+
+def fx(**kw):
+    d = {"id": "f", "fixes": ["c"], "risk": "low", "strategy": [
+        {"id": "a", "kind": "strategy", "run": "p.a"}, {"id": "b", "kind": "alt-source", "run": "p.b"},
+        {"id": "m", "kind": "manual", "steps": ["k"]}]}
+    d.update(kw); return d
+
+class Lint(unittest.TestCase):
+    def test_clean(self): self.assertEqual(registry.lint({"f": fx()}), [])
+    def test_last_must_be_manual(self):
+        f = fx(); f["strategy"].pop(); self.assertTrue(any("last strategy" in e for e in registry.lint({"f": f})))
+    def test_medium_needs_undo(self): self.assertTrue(any("undo" in e for e in registry.lint({"f": fx(risk="medium")})))
+    def test_cycle_and_unknown_dep(self):
+        e = registry.lint({"f": fx(depends_on=["g"]), "g": fx(id="g", depends_on=["f"])})
+        self.assertTrue(any("cycle" in x for x in e))
+        self.assertTrue(any("unknown" in x for x in registry.lint({"f": fx(depends_on=["zz"])})))
+    def test_shipped_template_is_clean(self):
+        fixes, errs = registry.load([FIXD]); self.assertEqual(errs + registry.lint(fixes), [])
+    def test_plan_order(self): self.assertEqual(registry.plan_order({"f": fx(depends_on=["g"]), "g": fx(id="g")}, ["f"]), ["g", "f"])
+
+class Ladder(unittest.TestCase):
+    def go(self, prims, verify, **ctx):
+        em = events.Emitter(); c = {"net": True, "root": True, **ctx}
+        return ladder.run_fix(fx(), c, em, prims, verify), em
+    def test_second_rung_verifies_manual_skipped(self):
+        r, em = self.go({"p.a": lambda a, c: (False, {"error": "boom"}), "p.b": lambda a, c: (True, {})}, lambda f, c: True)
+        self.assertEqual([x["state"] for x in r["ladder"]], ["failed", "verified", "skipped"]); self.assertEqual(r["state"], "verified")
+        self.assertEqual(em.events[-1]["type"], "ladder")
+    def test_unverified_continues_then_manual(self):
+        r, _ = self.go({"p.a": lambda a, c: (True, {}), "p.b": lambda a, c: (True, {})}, lambda f, c: False)
+        self.assertEqual([x["state"] for x in r["ladder"]], ["unverified", "unverified", "manual"]); self.assertEqual(r["state"], "manual")
+    def test_exception_and_missing_primitive_do_not_crash(self):
+        def bad(a, c): raise RuntimeError("x")
+        r, _ = self.go({"p.a": bad}, lambda f, c: True)
+        self.assertEqual([x["state"] for x in r["ladder"]], ["failed", "failed", "manual"])
+    def test_dry_run_runs_nothing(self):
+        called = []
+        r, _ = self.go({"p.a": lambda a, c: called.append(1) or (True, {})}, lambda f, c: True, dry_run=True)
+        self.assertEqual(called, []); self.assertEqual(r["ladder"][0]["state"], "skipped")
+    def test_no_network_skips_net_rung(self):
+        f = fx(); f["strategy"][1]["when"] = "net"
+        r = ladder.run_fix(f, {"net": False}, events.Emitter(), {"p.a": lambda a, c: (False, {})}, lambda *_: True)
+        self.assertEqual(r["ladder"][1]["state"], "skipped")
+    def test_high_risk_needs_yes(self):
+        r = ladder.run_fix(fx(risk="high"), {}, events.Emitter(), {"p.a": lambda a, c: (True, {})}, lambda *_: True)
+        self.assertEqual(r["ladder"][0]["state"], "skipped")
+
+class Clock(unittest.TestCase):
+    def test_absurd_duration_is_null(self):
+        c = events.Clock(); c._t0 -= 90000; self.assertIsNone(c.elapsed())
+    def test_pause_not_counted(self):
+        c = events.Clock(); c._t0 -= 100; c.pause(); c._paused -= 100; c.resume(); self.assertLess(c.elapsed(), 1)
+
+class Emit(unittest.TestCase):
+    def test_ndjson_shape_and_closed_pipe(self):
+        s = io.StringIO(); events.Emitter(s).emit("notice", level="info")
+        d = json.loads(s.getvalue()); self.assertEqual((d["schema"], d["seq"], d["type"]), (1, 1, "notice"))
+        class Dead:
+            def write(self, _): raise BrokenPipeError
+            def flush(self): pass
+        events.Emitter(Dead()).emit("notice")
+
+class Cli(unittest.TestCase):
+    def test_lint_and_fix_demo(self):
+        self.assertEqual(cli.main(["lint", "--dir", FIXD], io.StringIO()), 0)
+        o = io.StringIO(); rc = cli.main(["fix", "--id", "example-demo", "--dir", FIXD, "--events", "--json"], o)
+        self.assertEqual(rc, 5)  # no primitives registered: every rung fails, the manual step is shown
+        types = [json.loads(l).get("type") for l in o.getvalue().splitlines()]
+        self.assertIn("manual", types); self.assertIn("ladder", types)
+    def test_unknown_id_is_usage_error(self): self.assertEqual(cli.main(["fix", "--id", "nope", "--dir", FIXD], io.StringIO()), 2)
+
+if __name__ == "__main__": unittest.main()

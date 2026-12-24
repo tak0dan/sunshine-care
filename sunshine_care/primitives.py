@@ -45,3 +45,20 @@ def check_runner(fixes, ctx):
 def _safe(r, c):
     try: return bool(r(c))
     except Exception: return False
+
+
+def checks_after(fixes, ctx):
+    """check.result rows for the checks the fixes refer to, from each module's care_checks(ids, ctx) (health schema-1 rows, normalised).
+    No module or an error gives [] (the document just has no per-check rows)."""
+    by_mod = {}
+    for fx in fixes:
+        mods = {s["run"].split(":", 1)[0] for s in fx.get("strategy", []) if ":" in s.get("run", "")}
+        for m in mods: by_mod.setdefault(m, []).extend(fx.get("fixes", []))
+    rows = []
+    for m, ids in by_mod.items():
+        try: got = importlib.import_module(m).care_checks(sorted(set(ids)), ctx)
+        except Exception: continue
+        for r in got or []:
+            r = dict(r); r["result"] = r.get("result") or r.get("status")
+            rows.append(r)
+    return rows

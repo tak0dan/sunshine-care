@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Front door of the Sunshine care framework. Starts the engine; when python or the engine files are damaged it asks selfheal first, then
+# says exactly what to do (exit 4) instead of failing with a traceback.
+lib=${SUNSHINE_CARE_LIB:-/usr/lib/sunshine-care}
+[ -r /usr/lib/sunshine/bootstrap.sh ] && . /usr/lib/sunshine/bootstrap.sh
+if [ -d "$lib/sunshine_care" ] && python3 -I -c 'import json, argparse, tomllib' >/dev/null 2>&1; then
+  exec python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from sunshine_care.cli import main; sys.exit(main())' "$lib" "$@"
+fi
+if [ -z "${SUNSHINE_CARE_HEALING:-}" ] && command -v sunshine-selfheal >/dev/null 2>&1; then
+  SUNSHINE_CARE_HEALING=1 sunshine-selfheal repair --only sunshine-care --quiet >/dev/null 2>&1 && SUNSHINE_CARE_HEALING=1 exec "$0" "$@"
+fi
+printf '%s\n' "sunshine-care: the engine cannot start (python 3.11+ or $lib/sunshine_care is missing)." \
+  "  Repair it:  sudo pacman -S --needed sunshine-care python" \
+  "  Or, without the engine:  sunshine-health --fix   and   sunshine-update" >&2
+exit 4

@@ -131,3 +131,37 @@ class ChecksAfter(unittest.TestCase):
         self.assertEqual(primitives.checks_after([f], {}), [{"id": "c", "status": "ok", "result": "ok"}])
         g = {"id": "g", "fixes": ["c"], "strategy": [{"id": "a", "kind": "strategy", "run": "nomod_zz:c/r"}]}
         self.assertEqual(primitives.checks_after([g], {}), [])
+
+class FrontDoor(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.d = tempfile.mkdtemp(); self.old = os.environ.get("PATH")
+    def tearDown(self):
+        os.environ["PATH"] = self.old; import shutil; shutil.rmtree(self.d)
+    def tool(self, name, body):
+        p = os.path.join(self.d, name); open(p, "w").write("#!/bin/sh\n" + body + "\n"); os.chmod(p, 0o755)
+    def test_route_passes_flags_and_exit_code(self):
+        self.tool("sunshine-update", "exit 3"); os.environ["PATH"] = self.d + ":/usr/bin:/bin"
+        from sunshine_care import router
+        got = []; rc = router.route("update", ["--check", "--json"], run=lambda argv: got.append(argv) or 3)
+        self.assertEqual((rc, got[0][1:]), (3, ["--check", "--json"]))
+    def test_missing_tool_is_guided_exit_4(self):
+        os.environ["PATH"] = self.d
+        from sunshine_care import router
+        e = io.StringIO(); rc = router.guided("update", "sunshine-update", "sunshine-update", e)
+        self.assertEqual(rc, 4); self.assertIn("pacman -S --needed sunshine-update", e.getvalue())
+        self.assertEqual(cli.main(["update"], io.StringIO()), 4)
+    def test_status_reads_cache_and_defaults_to_idle(self):
+        from sunshine_care import router
+        router.STATE = self.d; o = io.StringIO()
+        self.assertEqual(router.status(["--json"], o), 0); self.assertEqual(json.loads(o.getvalue())["status"], "idle")
+        open(os.path.join(self.d, "last.json"), "w").write('{"schema":1,"status":"needs-reboot","exit":5}')
+        o = io.StringIO(); self.assertEqual(router.status(["--json"], o), 5); self.assertEqual(json.loads(o.getvalue())["status"], "needs-reboot")
+    def test_self_test_reports_missing(self):
+        os.environ["PATH"] = self.d; o = io.StringIO(); from sunshine_care import router
+        self.assertEqual(router.self_test(o), 4); self.assertIn("missing", o.getvalue())
+    def test_report_runs_health_json(self):
+        self.tool("sunshine-health", "echo '{\"summary\":\"ok\"}'"); os.environ["PATH"] = self.d + ":/usr/bin:/bin"
+        from sunshine_care import router, present
+        present.LIB_DIRS = ("SUNSHINE_LIB",); os.environ["SUNSHINE_LIB"] = "/nonexistent"
+        o = io.StringIO(); self.assertEqual(router.report([], out=o), 0); self.assertIn("minimal", o.getvalue())

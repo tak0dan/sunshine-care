@@ -1,18 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""sunshine-care skeleton: `lint` and `fix --id` against fixes.d. Other verbs of spec 7.1 are added by their owners."""
+"""sunshine-care front door: `lint` and `fix --id` run in the engine; check, update, restore, selfheal, status, report, self-test route to the
+existing tools (router.py) until their engine versions replace them."""
 import argparse, sys, os, json
 from . import registry
 from .events import Emitter
 from .ladder import run_fix
 from .vocab import EXIT
 from .present import Presenter
+from . import router
 
 DEFAULT_DIRS = ("/usr/share/sunshine/fixes.d", "/etc/sunshine/fixes.d")
 
 
 def main(argv=None, stdout=None):
     out = stdout or sys.stdout
-    ap = argparse.ArgumentParser(prog="sunshine-care")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in router.ROUTES: return router.route(argv[0], argv[1:])   # every flag goes to the tool unchanged
+    if argv and argv[0] == "status": return router.status(argv[1:], out)
+    if argv and argv[0] == "report": return router.report(argv[1:], out=out)
+    if argv and argv[0] == "self-test": return router.self_test(out)
+    ap = argparse.ArgumentParser(prog="sunshine-care", epilog="routed verbs: check update restore selfheal status report self-test (flags go to the tool)")
     ap.add_argument("verb", choices=["lint", "fix"])
     ap.add_argument("--id", action="append", default=[])
     ap.add_argument("--dir", action="append", default=[])

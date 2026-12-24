@@ -75,3 +75,16 @@ class Cli(unittest.TestCase):
     def test_unknown_id_is_usage_error(self): self.assertEqual(cli.main(["fix", "--id", "nope", "--dir", FIXD], io.StringIO()), 2)
 
 if __name__ == "__main__": unittest.main()
+
+class Present(unittest.TestCase):
+    def test_human_output_without_ux_lib_is_plain_and_complete(self):
+        os.environ["SUNSHINE_LIB"] = "/nonexistent"
+        from sunshine_care import present
+        present.LIB_DIRS = ("SUNSHINE_LIB",)
+        o = io.StringIO(); rc = cli.main(["fix", "--id", "example-demo", "--dir", FIXD], o)
+        self.assertEqual(rc, 5); self.assertIn("Repairing: example-demo", o.getvalue()); self.assertIn("by hand", o.getvalue())
+    def test_final_doc_has_status_and_exit(self):
+        o = io.StringIO(); cli.main(["fix", "--id", "example-demo", "--dir", FIXD, "--json"], o)
+        d = json.loads(o.getvalue()); self.assertEqual((d["status"], d["exit"]), ("needs-attention", 5))
+    def test_presenter_bug_does_not_stop_fix(self):
+        em = events.Emitter(on_event=lambda e: 1 / 0); em.emit("notice")

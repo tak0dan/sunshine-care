@@ -5,6 +5,7 @@ from . import registry
 from .events import Emitter
 from .ladder import run_fix
 from .vocab import EXIT
+from .present import Presenter
 
 DEFAULT_DIRS = ("/usr/share/sunshine/fixes.d", "/etc/sunshine/fixes.d")
 
@@ -24,11 +25,18 @@ def main(argv=None, stdout=None):
         for e in errs: print(e, file=out)
         return EXIT["issues"] if errs else EXIT["ok"]
     from . import primitives
-    em = Emitter(out if a.events else None)
+    pres = None if (a.events or a.json) else Presenter(out)   # people get the UX library's rendering, machines get JSON
+    em = Emitter(out if a.events else None, on_event=pres.event if pres else None)
     try: order = registry.plan_order(fixes, a.id)
     except ValueError as e: print(f"sunshine-care: {e}", file=sys.stderr); return EXIT["usage"]
     ctx = {"root": os.geteuid() == 0, "net": True, "tty": sys.stdin.isatty(), "yes": a.yes, "dry_run": a.dry_run}
     results = [run_fix(fixes[f], ctx, em, primitives.PRIMITIVES, primitives.verify) for f in order]
-    if a.json: print(json.dumps({"schema": 1, "verb": "fix", "fixes": results}), file=out)
     bad = [r for r in results if r["state"] != "verified"]
-    return EXIT["ok"] if not bad else (EXIT["attention"] if all(r["state"] == "manual" for r in bad) else EXIT["issues"])
+    rc = EXIT["ok"] if not bad else (EXIT["attention"] if all(r["state"] == "manual" for r in bad) else EXIT["issues"])
+    status = "success" if not bad else ("needs-attention" if rc == EXIT["attention"] else "failed")
+    doc = {"schema": 1, "verb": "fix", "status": status, "exit": rc, "fixes": results, "checks": [],
+           "counts": {"fixed": len(results) - len(bad), "failed": len(bad) if rc != EXIT["attention"] else 0, "manual": len(bad) if rc == EXIT["attention"] else 0}}
+    em.emit("run.end", status=status, exit=rc, counts=doc["counts"])
+    if a.json: print(json.dumps(doc), file=out)
+    elif pres: pres.final(doc)
+    return rc

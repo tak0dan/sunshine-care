@@ -25,7 +25,8 @@ class Clock:
 
 
 class Emitter:
-    def __init__(self, stream=None, journal=None, run=None):
+    def __init__(self, stream=None, journal=None, run=None, on_event=None):
+        self.on_event = on_event
         self.stream, self.journal, self.run, self.seq = stream, journal, run or str(uuid.uuid4()), 0
         self.events = []
 
@@ -39,4 +40,7 @@ class Emitter:
             if f is not None:
                 try: f.write(line + "\n"); f.flush()
                 except OSError: pass  # a full disk or closed pipe never stops a repair
+        if self.on_event:
+            try: self.on_event(ev)
+            except Exception: pass  # presentation never stops a repair
         return ev
